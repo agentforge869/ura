@@ -8,6 +8,12 @@ Thumbs.db
 backups/
 tests/
 test-*.mjs
+test-*/
+demo/
 docs/
 GROWTH_STRATEGY.md
 URA-FEATURES-PLAN.md
+test-fix-screenshots/
+test-results/
+test-screenshots/
+*.png
