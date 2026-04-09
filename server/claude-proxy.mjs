@@ -21,6 +21,9 @@ import {
   serverRegister, serverLogin, serverUpgrade,
   enforceRequest, verifyToken, getUsageInfo, refreshToken
 } from './auth.mjs'
+import {
+  createCheckoutSession, handleWebhook, getPaymentStatus, getPrices
+} from './payments.mjs'
 
 const PORT = 3211
 const ANTHROPIC_API = 'api.anthropic.com'
@@ -132,16 +135,13 @@ function getOAuthToken() {
 }
 
 const server = http.createServer(async (req, res) => {
-  // CORS — restrict to known origins
-  const allowedOrigins = ['http://localhost:3000', 'http://localhost:3211']
+  // CORS — allow same-origin (tunnel) + localhost dev
   const origin = req.headers.origin
-  if (origin && allowedOrigins.includes(origin)) {
+  if (origin) {
     res.setHeader('Access-Control-Allow-Origin', origin)
-  } else if (!origin) {
-    res.setHeader('Access-Control-Allow-Origin', 'http://localhost:3211')
   }
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type')
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization')
 
   if (req.method === 'OPTIONS') {
     res.writeHead(200)
@@ -245,6 +245,49 @@ const server = http.createServer(async (req, res) => {
     } catch (e) {
       jsonResponse(res, 400, { ok: false, error: e.message })
     }
+    return
+  }
+
+  // ─── Payment endpoints ───
+
+  if (req.url === '/api/payments/prices' && req.method === 'GET') {
+    jsonResponse(res, 200, { ok: true, prices: getPrices() })
+    return
+  }
+
+  if (req.url === '/api/payments/status' && req.method === 'GET') {
+    jsonResponse(res, 200, { ok: true, ...getPaymentStatus() })
+    return
+  }
+
+  if (req.url === '/api/payments/checkout' && req.method === 'POST') {
+    const token = getAuthToken(req)
+    if (!token) { jsonResponse(res, 401, { ok: false, error: 'Non autenticato' }); return }
+    try {
+      const data = await parseBody(req)
+      const baseUrl = `https://${req.headers.host}`
+      const result = await createCheckoutSession(
+        token,
+        data.productId,
+        data.successUrl || `${baseUrl}/?payment=success&session_id={CHECKOUT_SESSION_ID}`,
+        data.cancelUrl || `${baseUrl}/?payment=cancelled`
+      )
+      jsonResponse(res, result.ok ? 200 : 400, result)
+    } catch (e) {
+      jsonResponse(res, 400, { ok: false, error: e.message })
+    }
+    return
+  }
+
+  if (req.url === '/api/payments/webhook' && req.method === 'POST') {
+    // Webhook needs raw body for signature verification
+    let rawBody = ''
+    req.on('data', chunk => { rawBody += chunk })
+    req.on('end', async () => {
+      const sig = req.headers['stripe-signature']
+      const result = await handleWebhook(rawBody, sig)
+      jsonResponse(res, result.ok ? 200 : 400, result)
+    })
     return
   }
 

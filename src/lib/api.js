@@ -6,9 +6,9 @@
 
 import { getAuthToken, syncUsageFromHeaders } from './auth'
 
-// In dev usa il proxy Vite, in produzione usa il proxy server separato
+// In dev usa il proxy Vite, in produzione stessa origin (server unificato)
 const API_ENDPOINT = import.meta.env.PROD
-  ? (import.meta.env.VITE_API_URL || 'http://localhost:3211/v1/messages')
+  ? '/v1/messages'
   : '/api/chat'
 const MAX_RETRIES = 2
 const RETRY_DELAYS = [1000, 3000] // ms

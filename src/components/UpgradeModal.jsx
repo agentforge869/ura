@@ -1,14 +1,59 @@
-import { useState } from 'react'
-import { TIERS, upgradeTier } from '../lib/auth'
+import { useState, useEffect } from 'react'
+import { TIERS, upgradeTier, getAuthToken } from '../lib/auth'
 
 export default function UpgradeModal({ currentTier, onClose, onUpgrade }) {
   const [annual, setAnnual] = useState(false)
+  const [loading, setLoading] = useState(null) // which tier is loading
+  const [stripeReady, setStripeReady] = useState(false)
+
+  useEffect(() => {
+    fetch('/api/payments/status')
+      .then(r => r.json())
+      .then(d => setStripeReady(d.configured))
+      .catch(() => {})
+  }, [])
 
   async function handleUpgrade(tierId) {
-    const result = await upgradeTier(tierId)
-    if (result.ok) {
-      onUpgrade(result.user)
-      onClose()
+    if (tierId === 'free') {
+      const result = await upgradeTier('free')
+      if (result.ok) { onUpgrade(result.user); onClose() }
+      return
+    }
+
+    if (tierId === 'enterprise') {
+      window.open('mailto:info@nonwall.dev?subject=URA Enterprise', '_blank')
+      return
+    }
+
+    // Pro: usa Stripe Checkout se configurato
+    if (stripeReady) {
+      setLoading(tierId)
+      try {
+        const productId = annual ? `${tierId}_annual` : `${tierId}_monthly`
+        const token = getAuthToken()
+        const res = await fetch('/api/payments/checkout', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${token}`,
+          },
+          body: JSON.stringify({ productId }),
+        })
+        const data = await res.json()
+        if (data.ok && data.url) {
+          window.location.href = data.url
+        }
+      } catch {
+        // Fallback: upgrade gratuito (demo)
+        const result = await upgradeTier(tierId)
+        if (result.ok) { onUpgrade(result.user); onClose() }
+      } finally {
+        setLoading(null)
+      }
+    } else {
+      // Stripe non configurato: upgrade demo gratuito
+      const result = await upgradeTier(tierId)
+      if (result.ok) { onUpgrade(result.user); onClose() }
     }
   }
 
@@ -50,7 +95,7 @@ export default function UpgradeModal({ currentTier, onClose, onUpgrade }) {
               <div key={id} className={`pricing-card ${id} ${tier.badge ? 'featured' : ''}`}>
                 {id === 'pro' && (
                   <span className="pricing-badge pricing-badge--prominent">
-                    ⭐ Piu popolare
+                    Piu popolare
                   </span>
                 )}
                 {tier.badge && id !== 'pro' && <span className="pricing-badge">{tier.badge}</span>}
@@ -70,10 +115,12 @@ export default function UpgradeModal({ currentTier, onClose, onUpgrade }) {
                 <button
                   className={`pricing-cta ${id}`}
                   onClick={() => !isCurrent && handleUpgrade(id)}
-                  disabled={isCurrent}
+                  disabled={isCurrent || loading === id}
                   style={isCurrent ? { opacity: 0.5, cursor: 'default' } : undefined}
                 >
-                  {getCtaText(id, isCurrent)}
+                  {loading === id ? (
+                    <span className="auth-spinner" />
+                  ) : getCtaText(id, isCurrent)}
                 </button>
               </div>
             )

@@ -208,13 +208,22 @@ export default function App() {
     if (session) {
       verifySession().then(serverSession => {
         if (!serverSession) {
-          // Token invalido — force re-login
           setSession(null)
         } else if (serverSession.tier !== session.tier) {
-          // Tier aggiornato server-side — refresh session locale
           setSession(getSession())
         }
       })
+    }
+    // Gestisci ritorno da Stripe Checkout
+    const params = new URLSearchParams(window.location.search)
+    if (params.get('payment') === 'success') {
+      // Ri-verifica sessione per sincronizzare il tier aggiornato
+      setTimeout(() => {
+        verifySession().then(s => { if (s) setSession(getSession()) })
+      }, 2000)
+      window.history.replaceState({}, '', '/')
+    } else if (params.get('payment') === 'cancelled') {
+      window.history.replaceState({}, '', '/')
     }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
